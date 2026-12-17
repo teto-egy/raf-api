@@ -1,5 +1,3 @@
--- دكان — مخطط قاعدة البيانات (Postgres)
--- كل جدول مربوط بـ shop_id: العزل بين المحلات على مستوى السيرفر.
 create extension if not exists "pgcrypto";
 
 create sequence if not exists sync_rev_seq;
@@ -28,7 +26,7 @@ create table if not exists items (
   shop_id uuid not null references shops(id) on delete cascade,
   id text not null,
   name text not null,
-  category text default 'عام',
+  category text default 'Ø¹Ø§Ù',
   unit text not null default 'pc',
   price numeric(12,2) not null default 0,
   cost numeric(12,2) not null default 0,
@@ -57,7 +55,6 @@ create table if not exists batches (
   primary key (shop_id, id)
 );
 
--- الحركات append-only: أساس حساب المخزون، ومفيش تعارض فيها (idempotent بالـ id)
 create table if not exists moves (
   shop_id uuid not null references shops(id) on delete cascade,
   id text not null,
@@ -161,7 +158,6 @@ create table if not exists purchases (
   unique (shop_id, no)
 );
 
--- عدادات الفواتير: السيرفر هو المرجع (يمنع تكرار رقم الفاتورة بين جهازين)
 create table if not exists counters (
   shop_id uuid not null references shops(id) on delete cascade,
   name text not null,
@@ -169,7 +165,6 @@ create table if not exists counters (
   primary key (shop_id, name)
 );
 
--- سجل المراجعة: أي تعارض اتحل بالقوة يتسجل هنا ويبان لصاحب المحل
 create table if not exists audit (
   id bigserial primary key,
   shop_id uuid not null references shops(id) on delete cascade,
