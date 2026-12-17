@@ -1,0 +1,18 @@
+services:
+  - type: web
+    name: raf-api
+    runtime: node
+    plan: free
+    region: frankfurt
+    buildCommand: npm install pg
+    startCommand: node "server (2).js"
+    healthCheckPath: /api/health
+    envVars:
+      - key: DATABASE_URL
+        sync: false
+      - key: AUTH_SECRET
+        generateValue: true
+      - key: ADMIN_KEY
+        generateValue: true
+      - key: ALLOW_ORIGINS
+        value: https://rafpos.surge.sh,https://dakan.surge.sh
