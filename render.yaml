@@ -5,7 +5,7 @@ services:
     plan: free
     region: frankfurt
     buildCommand: npm install pg
-    startCommand: node "server (2).js"
+    startCommand: node "server (3).js"
     healthCheckPath: /api/health
     envVars:
       - key: DATABASE_URL
@@ -15,4 +15,4 @@ services:
       - key: ADMIN_KEY
         generateValue: true
       - key: ALLOW_ORIGINS
-        value: https://rafpos.surge.sh,https://dakan.surge.sh
+        value: https://raff.surge.sh,https://rafpos.surge.sh,https://dakan.surge.sh
