@@ -5,7 +5,7 @@ services:
     plan: free
     region: frankfurt
     buildCommand: npm install pg
-    startCommand: node "server (3).js"
+    startCommand: node "server.js"
     healthCheckPath: /api/health
     envVars:
       - key: DATABASE_URL
