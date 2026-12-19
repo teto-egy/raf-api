@@ -186,7 +186,8 @@ async function handle(req, res, origin){
           id: row.id, no: Number(row.no), date: row.ts, shiftId: row.shift_id, userId: row.user_id, userName: row.user_name,
           lines: row.lines, subtotal: +row.subtotal, itemDiscount: +row.item_discount, invDisc: +row.inv_disc,
           net: +row.net, tax: +row.tax, total: +row.total, payment: row.payment, paid: +row.paid, change: +row.change_due,
-          etaStatus: row.eta_status, eta: row.eta, updatedAt: row.updated_at, rev: Number(row.rev)
+          etaStatus: row.eta_status, eta: row.eta, status: row.status || 'ok', voidedAt: row.voided_at, voidedBy: row.voided_by,
+          updatedAt: row.updated_at, rev: Number(row.rev)
         }));
       } else if (t === 'moves'){
         out.moves = r.rows.map(row => ({ id: row.id, date: row.ts, itemId: row.item_id, storeId: row.store_id, batchId: row.batch_id, qty: +row.qty, type: row.type, ref: row.ref, userId: row.user_id, rev: Number(row.rev) }));
@@ -225,16 +226,27 @@ async function handle(req, res, origin){
       for (const s of changes.sales || []){
         let no = Number(s.no) || 0;
         if (!no) no = await nextNo(client, shopId, 'sale');
-        let r = await client.query(
-          `insert into sales (shop_id,id,no,ts,shift_id,user_id,user_name,lines,subtotal,item_discount,inv_disc,net,tax,total,payment,paid,change_due,eta_status,eta,updated_at)
-           values ($1,$2,$3,coalesce($4,now()),$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,now())
-           on conflict (shop_id,id) do nothing`,
-          [shopId, s.id, no, s.date, s.shiftId, s.userId, s.userName, JSON.stringify(s.lines || []), s.subtotal, s.itemDiscount || 0,
-           s.invDisc || 0, s.net, s.tax, s.total, s.payment, s.paid || 0, s.change || 0, s.etaStatus || 'off', s.eta ? JSON.stringify(s.eta) : null]);
+        const args = () => [shopId, s.id, no, s.date, s.shiftId, s.userId, s.userName, JSON.stringify(s.lines || []), s.subtotal, s.itemDiscount || 0,
+           s.invDisc || 0, s.net, s.tax, s.total, s.payment, s.paid || 0, s.change || 0, s.etaStatus || 'off', s.eta ? JSON.stringify(s.eta) : null,
+           s.status || 'ok', s.voidedAt || null, s.voidedBy || null];
+        const SQL = `insert into sales (shop_id,id,no,ts,shift_id,user_id,user_name,lines,subtotal,item_discount,inv_disc,net,tax,total,payment,paid,change_due,eta_status,eta,status,voided_at,voided_by,updated_at)
+           values ($1,$2,$3,coalesce($4,now()),$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16,$17,$18,$19,$20,$21,$22,now())
+           on conflict (shop_id,id) do nothing`;
+        let r;
+        await client.query('savepoint sale_row');
+        try {
+          r = await client.query(SQL, args());
+        } catch (e){
+          // رقم فاتورة متكرر من جهاز تاني: ناخد رقم جديد من السيرفر ونحاول تاني
+          if (!/unique|duplicate/i.test(e.message || '')) throw e;
+          await client.query('rollback to savepoint sale_row');
+          no = await nextNo(client, shopId, 'sale');
+          r = await client.query(SQL, args());
+        }
+        await client.query('release savepoint sale_row');
         if (!r.rowCount){
-          // نفس الـ id موجود: نحدّث حالة الإيصال الإلكتروني بس
-          await client.query(`update sales set eta_status=$3, eta=coalesce($4,eta), updated_at=now() where shop_id=$1 and id=$2`,
-            [shopId, s.id, s.etaStatus || 'off', s.eta ? JSON.stringify(s.eta) : null]);
+          await client.query(`update sales set eta_status=$3, eta=coalesce($4,eta), status=$5, voided_at=coalesce($6,voided_at), voided_by=coalesce($7,voided_by), updated_at=now() where shop_id=$1 and id=$2`,
+            [shopId, s.id, s.etaStatus || 'off', s.eta ? JSON.stringify(s.eta) : null, s.status || 'ok', s.voidedAt || null, s.voidedBy || null]);
         } else accepted.sales++;
         if (no > 0){
           await client.query(`insert into counters (shop_id,name,value) values ($1,'sale',$2)
@@ -300,7 +312,7 @@ async function handle(req, res, origin){
   // ملخص المحل (يستخدمه صاحب المحل للمتابعة)
   if (p === '/api/summary' && req.method === 'GET'){
     const shopId = me.shopId;
-    const s = (await pool.query(`select count(*)::int n, coalesce(sum(total),0)::numeric(12,2) t from sales where shop_id=$1 and ts > now() - interval '1 day'`, [shopId])).rows[0];
+    const s = (await pool.query(`select count(*)::int n, coalesce(sum(total),0)::numeric(12,2) t from sales where shop_id=$1 and coalesce(status,'ok') <> 'void' and ts > now() - interval '1 day'`, [shopId])).rows[0];
     const u = (await pool.query(`select count(*)::int n from users where shop_id=$1 and deleted=false`, [shopId])).rows[0];
     const d = (await pool.query(`select count(*)::int n from devices where shop_id=$1 and last_seen > now() - interval '1 day'`, [shopId])).rows[0];
     const a = (await pool.query(`select id, entity, entity_id, action, detail, ts from audit where shop_id=$1 order by id desc limit 20`, [shopId])).rows;
